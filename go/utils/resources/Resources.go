@@ -37,8 +37,8 @@ import (
 	"github.com/saichler/l8types/go/types/l8sysconfig"
 )
 
-// DEFAULT_MAX_DATA_SIZE is the default maximum data size (50MB).
-var DEFAULT_MAX_DATA_SIZE uint64 = 1024 * 1024 * 50
+// DEFAULT_MAX_DATA_SIZE is the default maximum data size (100MB).
+var DEFAULT_MAX_DATA_SIZE uint64 = 1024 * 1024 * 100
 
 // DEFAULT_QUEUE_SIZE is the default queue capacity (100,000 entries).
 var DEFAULT_QUEUE_SIZE uint64 = 100000
