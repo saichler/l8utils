@@ -240,12 +240,18 @@ func (ias *IPSegment) queryExternalIPService(serviceURL string) (string, error) 
 
 // getLocalNetworkIP gets the machine's primary IP address on the local network
 func (ias *IPSegment) getLocalNetworkIP() (string, error) {
+	// Ask the OS which local IP it would route from. This follows the OS route
+	// metrics, which prefer wired over wireless by default, on every platform.
+	if ip, err := routedLocalIP(); err == nil {
+		return ip, nil
+	}
+
 	interfaces, err := net.Interfaces()
 	if err != nil {
 		return "", err
 	}
 
-	var candidates []string
+	var physical, other []string
 
 	for _, iface := range interfaces {
 		// Skip loopback, down, or virtual interfaces
@@ -272,21 +278,40 @@ func (ias *IPSegment) getLocalNetworkIP() (string, error) {
 
 			// Look for private network IPs (192.168.x.x, 10.x.x.x, 172.16-31.x.x)
 			if ip != nil && !ip.IsLoopback() && ip.IsPrivate() && ip.To4() != nil {
+				// Prioritize physical interface IPs, keeping interface order
 				if isPhysical {
-					// Prioritize physical interface IPs
-					candidates = append([]string{ip.String()}, candidates...)
+					physical = append(physical, ip.String())
 				} else {
-					candidates = append(candidates, ip.String())
+					other = append(other, ip.String())
 				}
 			}
 		}
 	}
 
-	if len(candidates) > 0 {
-		return candidates[0], nil
+	if len(physical) > 0 {
+		return physical[0], nil
+	}
+	if len(other) > 0 {
+		return other[0], nil
 	}
 
 	return "", errors.New("no local network IP found")
+}
+
+// routedLocalIP returns the source IP the OS selects for outbound traffic.
+// Dialing UDP sends no packets; it only performs the route lookup.
+func routedLocalIP() (string, error) {
+	conn, err := net.Dial("udp4", "8.8.8.8:53")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = conn.Close() }()
+
+	addr, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok || addr.IP == nil || addr.IP.IsLoopback() || addr.IP.IsUnspecified() || !addr.IP.IsPrivate() {
+		return "", errors.New("no routed local network IP found")
+	}
+	return addr.IP.String(), nil
 }
 
 // isPhysicalInterface checks if the interface is a physical network interface
