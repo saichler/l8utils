@@ -14,8 +14,10 @@
 package queues
 
 import (
+	"fmt"
 	"math/bits"
 	"sync"
+	"time"
 
 	"github.com/saichler/l8types/go/ifs"
 )
@@ -53,6 +55,29 @@ func NewByteQueue(name string, maxSize int) *ByteQueue {
 	return bq
 }
 
+// TEMPORARY diagnostic for the scale-test hangs; remove once the root cause is found.
+var fullWaitMtx sync.Mutex
+var fullWaitCount int
+var fullWaitMax time.Duration
+var fullWaitLast time.Time
+
+func logFullWait(name string, maxSize int, waited time.Duration) {
+	fullWaitMtx.Lock()
+	defer fullWaitMtx.Unlock()
+	fullWaitCount++
+	if waited > fullWaitMax {
+		fullWaitMax = waited
+	}
+	if time.Since(fullWaitLast) < time.Second {
+		return
+	}
+	fmt.Println("QUEUE FULL ", name, " (max ", maxSize, "): ", fullWaitCount,
+		" adds waited in the last ", time.Since(fullWaitLast).Truncate(time.Millisecond), ", longest ", fullWaitMax)
+	fullWaitCount = 0
+	fullWaitMax = 0
+	fullWaitLast = time.Now()
+}
+
 // Add enqueues a byte slice at its designated priority level.
 // Priority is extracted from the byte at ifs.PPriority position (upper 4 bits).
 // Blocks if the queue is at maximum capacity until space is available.
@@ -61,8 +86,15 @@ func (this *ByteQueue) Add(data []byte) {
 	defer this.rwMtx.Unlock()
 
 	// Wait if queue is full using proper condition variable
+	var waitStart time.Time
 	for this.size >= this.maxSize && this.active {
+		if waitStart.IsZero() {
+			waitStart = time.Now()
+		}
 		this.cond.Wait()
+	}
+	if !waitStart.IsZero() {
+		logFullWait(this.name, this.maxSize, time.Since(waitStart))
 	}
 
 	if !this.active {
